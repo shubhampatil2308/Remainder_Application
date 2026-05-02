@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard | Shubham Patil Reminders</title>
+    <link rel="stylesheet" href="css/style.css">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sockjs-client/1.5.1/sockjs.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
+</head>
+<body>
+    <div class="app-container">
+        <header class="header">
+            <div class="brand">
+                <div style="background: var(--primary); width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white;">
+                    <i data-lucide="bell-ring"></i>
+                </div>
+                <span>Shubham Patil Reminders</span>
+            </div>
+            <div class="user-nav">
+                <div class="profile-pill">
+                    <i data-lucide="user" style="width: 16px;"></i>
+                    <span id="userName">User</span>
+                </div>
+                <button onclick="logout()" class="icon-btn" title="Logout">
+                    <i data-lucide="log-out"></i>
+                </button>
+            </div>
+        </header>
+
+        <div class="dashboard-grid">
+            <aside class="sidebar">
+                <div class="controls-card">
+                    <button class="btn btn-primary" onclick="showModal()" style="margin-bottom: 2rem;">
+                        <i data-lucide="plus"></i>
+                        Create Reminder
+                    </button>
+
+                    <div class="filter-section">
+                        <h4 class="section-title">Filters</h4>
+                        <div class="input-group">
+                            <input type="text" id="searchInput" class="input-control" placeholder="Search tasks..." oninput="filterReminders()">
+                        </div>
+                        <div class="input-group">
+                            <select id="filterPriority" class="input-control" onchange="filterReminders()">
+                                <option value="">All Priorities</option>
+                                <option value="HIGH">High Priority</option>
+                                <option value="MEDIUM">Medium Priority</option>
+                                <option value="LOW">Low Priority</option>
+                            </select>
+                        </div>
+                        <div class="input-group">
+                            <select id="filterStatus" class="input-control" onchange="filterReminders()">
+                                <option value="all">All Status</option>
+                                <option value="pending">Pending</option>
+                                <option value="completed">Completed</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </aside>
+
+            <main class="content">
+                <div id="reminderList">
+                    <!-- Reminders will be injected here -->
+                </div>
+            </main>
+        </div>
+
+        <footer class="footer">
+            Designed & Developed by <span>Shubham Patil</span> &copy; 2026
+        </footer>
+    </div>
+
+    <!-- Professional Modal -->
+    <div id="reminderModal" class="modal-overlay" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.4); backdrop-filter:blur(4px); z-index:100; display:none; align-items:center; justify-content:center; padding: 1.5rem;">
+        <div class="auth-card" style="max-width: 500px; padding: 2.5rem;">
+            <h2 id="modalTitle" style="margin-bottom: 2rem; font-size: 1.5rem; font-weight: 700;">New Reminder</h2>
+            <form id="reminderForm">
+                <input type="hidden" id="reminderId">
+                <div class="input-group">
+                    <label>Task Title</label>
+                    <input type="text" id="title" class="input-control" placeholder="What needs to be done?" required>
+                </div>
+                <div class="input-group">
+                    <label>Description</label>
+                    <textarea id="description" class="input-control" rows="3" placeholder="Add some details..."></textarea>
+                </div>
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem;">
+                    <div class="input-group">
+                        <label>Due Date & Time</label>
+                        <input type="datetime-local" id="dateTime" class="input-control" required>
+                    </div>
+                    <div class="input-group">
+                        <label>Priority</label>
+                        <select id="priority" class="input-control">
+                            <option value="LOW">Low</option>
+                            <option value="MEDIUM">Medium</option>
+                            <option value="HIGH">High</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="input-group">
+                    <label>Frequency</label>
+                    <select id="frequency" class="input-control">
+                        <option value="ONCE">Once</option>
+                        <option value="DAILY">Daily</option>
+                        <option value="WEEKLY">Weekly</option>
+                    </select>
+                </div>
+                <div style="display: flex; gap: 1rem; margin-top: 2rem;">
+                    <button type="button" class="btn btn-outline" style="flex: 1;" onclick="hideModal()">Cancel</button>
+                    <button type="submit" class="btn btn-primary" style="flex: 1;">Save Task</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        let allReminders = [];
+        const token = localStorage.getItem('token');
+        const user = JSON.parse(localStorage.getItem('user'));
+
+        if (!token) window.location.href = 'login.html';
+        document.getElementById('userName').textContent = user.name;
+
+        async function fetchReminders() {
+            try {
+                const response = await fetch('/api/reminders', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (response.ok) {
+                    allReminders = await response.json();
+                    renderReminders(allReminders);
+                }
+            } catch (err) { console.error(err); }
+        }
+
+        function renderReminders(reminders) {
+            const list = document.getElementById('reminderList');
+            list.innerHTML = '';
+
+            if (reminders.length === 0) {
+                list.innerHTML = `<div class="empty-state">
+                    <i data-lucide="calendar-x" style="width: 48px; height: 48px; margin-bottom: 1rem; color: var(--text-muted);"></i>
+                    <h3 style="color: var(--text-header)">No reminders yet</h3>
+                    <p style="color: var(--text-muted)">Get started by creating your first task.</p>
+                </div>`;
+                lucide.createIcons();
+                return;
+            }
+
+            reminders.sort((a, b) => new Date(a.dateTime) - new Date(b.dateTime));
+
+            reminders.forEach(r => {
+                const card = document.createElement('div');
+                card.className = `reminder-card ${r.completed ? 'completed' : ''}`;
+                card.innerHTML = `
+                    <div class="reminder-content">
+                        <h3 style="${r.completed ? 'text-decoration: line-through; color: var(--text-muted);' : ''}">${r.title}</h3>
+                        <div class="reminder-meta">
+                            <span><i data-lucide="calendar" style="width:14px; margin-right:4px;"></i>${new Date(r.dateTime).toLocaleString()}</span>
+                            <span class="badge badge-${r.priority.toLowerCase()}">${r.priority}</span>
+                            ${r.frequency !== 'ONCE' ? `<span><i data-lucide="refresh-cw" style="width:14px; margin-right:4px;"></i>${r.frequency}</span>` : ''}
+                        </div>
+                        <p style="margin-top: 0.75rem; font-size: 0.875rem;">${r.description || 'No description provided.'}</p>
+                    </div>
+                    <div class="action-btns">
+                        <button onclick="toggleComplete(${r.id})" class="icon-btn" title="Toggle Complete">
+                            <i data-lucide="${r.completed ? 'check-circle' : 'circle'}"></i>
+                        </button>
+                        <button onclick="editReminder(${r.id})" class="icon-btn" title="Edit">
+                            <i data-lucide="edit-3"></i>
+                        </button>
+                        <button onclick="deleteReminder(${r.id})" class="icon-btn" title="Delete" style="color: var(--danger)">
+                            <i data-lucide="trash-2"></i>
+                        </button>
+                    </div>
+                `;
+                list.appendChild(card);
+            });
+            lucide.createIcons();
+        }
+
+        function filterReminders() {
+            const search = document.getElementById('searchInput').value.toLowerCase();
+            const priority = document.getElementById('filterPriority').value;
+            const status = document.getElementById('filterStatus').value;
+            const filtered = allReminders.filter(r => {
+                const matchesSearch = r.title.toLowerCase().includes(search) || r.description?.toLowerCase().includes(search);
+                const matchesPriority = !priority || r.priority === priority;
+                const matchesStatus = status === 'all' || (status === 'completed' ? r.completed : !r.completed);
+                return matchesSearch && matchesPriority && matchesStatus;
+            });
+            renderReminders(filtered);
+        }
+
+        async function saveReminder(e) {
+            e.preventDefault();
+            const id = document.getElementById('reminderId').value;
+            const data = {
+                title: document.getElementById('title').value,
+                description: document.getElementById('description').value,
+                dateTime: document.getElementById('dateTime').value,
+                priority: document.getElementById('priority').value,
+                frequency: document.getElementById('frequency').value
+            };
+            const response = await fetch(id ? `/api/reminders/${id}` : '/api/reminders', {
+                method: id ? 'PUT' : 'POST',
+                headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify(data)
+            });
+            if (response.ok) { hideModal(); fetchReminders(); }
+        }
+
+        async function toggleComplete(id) {
+            await fetch(`/api/reminders/${id}/complete`, {
+                method: 'PATCH',
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            fetchReminders();
+        }
+
+        async function deleteReminder(id) {
+            if (confirm('Delete this task?')) {
+                await fetch(`/api/reminders/${id}`, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                fetchReminders();
+            }
+        }
+
+        function editReminder(id) {
+            const r = allReminders.find(rem => rem.id === id);
+            document.getElementById('reminderId').value = r.id;
+            document.getElementById('title').value = r.title;
+            document.getElementById('description').value = r.description;
+            document.getElementById('dateTime').value = r.dateTime.substring(0, 16);
+            document.getElementById('priority').value = r.priority;
+            document.getElementById('frequency').value = r.frequency || 'ONCE';
+            showModal('Edit Task');
+        }
+
+        function showModal(title = 'New Task') {
+            document.getElementById('modalTitle').textContent = title;
+            document.getElementById('reminderModal').style.display = 'flex';
+        }
+
+        function hideModal() {
+            document.getElementById('reminderModal').style.display = 'none';
+            document.getElementById('reminderForm').reset();
+            document.getElementById('reminderId').value = '';
+        }
+
+        function logout() { localStorage.clear(); window.location.href = 'login.html'; }
+
+        function initNotifications() {
+            if ('Notification' in window) Notification.requestPermission();
+            const socket = new SockJS('/ws-notifications');
+            const stompClient = Stomp.over(socket);
+            
+            // Enable debugging to see connection status in browser console
+            stompClient.debug = function(str) {
+                console.log("[STOMP] " + str);
+            };
+
+            stompClient.connect({}, function(frame) {
+                console.log("[STOMP] Connected: " + frame);
+                stompClient.subscribe(`/topic/alerts/${user.email}`, function(msg) {
+                    console.log("[STOMP] Notification Received: ", msg.body);
+                    const reminder = JSON.parse(msg.body);
+                    if (Notification.permission === 'granted') {
+                        new Notification(`Task Due: ${reminder.title}`, { body: reminder.description, icon: 'shubham_patil_reminder_logo.png' });
+                    } else { 
+                        alert(`🔔 TASK DUE: ${reminder.title}\n${reminder.description}`); 
+                    }
+                });
+            }, function(error) {
+                console.error("[STOMP] Connection Error: ", error);
+            });
+        }
+
+        document.getElementById('reminderForm').addEventListener('submit', saveReminder);
+        fetchReminders();
+        initNotifications();
+        lucide.createIcons();
+    </script>
+</body>
+</html>
